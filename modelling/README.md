@@ -447,6 +447,39 @@ the input is the full test file, it also compares these with the test metrics re
 and too large for git), it also compares the probabilities transaction by transaction (`IDENTICAL`). See the
 expected output in [Quick start](#1-quick-start).
 
+### Stateful Kinesis / Lambda inference
+
+`lambda_function.py` uses `IncrementalFeatureState` instead of loading the entire CSV history and rebuilding
+features for every invocation. The state contains running card, merchant, category and segment aggregates,
+bounded recent-activity queues, and the monthly merchant-visit counts needed for similarity features.
+
+Build the initial snapshot once from the training history on a machine with enough RAM (the batch preparation
+step needs several GB):
+
+```powershell
+cd modelling
+python bootstrap_state.py --history data\fraudTrain.csv --output artifacts\feature_state.pkl
+aws s3 cp artifacts\feature_state.pkl s3://YOUR-BUCKET/state/feature_state.pkl
+```
+
+Set Lambda's `STATE_BUCKET` to that bucket and `STATE_KEY` to `state/feature_state.pkl`. For compatibility,
+`HISTORY_BUCKET` is accepted as an alias for `STATE_BUCKET`; the old raw-history CSV object is no longer read.
+The Docker image must contain the same model, job-buying-power artifact, and `streaming_features.py` code used to
+build the snapshot.
+
+**Ordering and concurrency are required:** use a single Kinesis shard, one event-source mapping with parallelization
+factor 1, and send transactions in nondecreasing event-time order. `stream_generator.py` sends Kinesis records
+sequentially with `PutRecord` so it preserves the CSV's order; the bundled `fraudTest.csv` is time-ordered. The
+handler sorts records within each batch and rejects a timestamp older than the saved state. Do not run multiple
+consumers against the same snapshot. The feature state is a single S3 read/modify/write object, not a
+concurrency-safe shared database. If the Lambda is recreated or the stream is replayed from an earlier position,
+restore the matching snapshot first. Output delivery is at-least-once; downstream consumers should deduplicate by
+`transaction_id`.
+
+The state bootstrap intentionally does not retain all training transaction IDs. It starts scoring at the point
+after `fraudTrain.csv`; replayed live transactions are deduplicated against a bounded recent ID window. Rebuild and
+upload the snapshot whenever you change the trained artifacts or feature definitions.
+
 ---
 
 ## 8. Leakage check
@@ -541,6 +574,11 @@ Writes:
 Inference; see [section 7](#7-inference-scoring-transactions-with-the-saved-model). Options: `--input`,
 `--history`, `--model`, `--limit`, `--output`, `--artifacts-dir`, `--results-dir`.
 
+### `bootstrap_state.py`
+One-time initializer for ordered stream inference. Reads and prepares the history CSV, applies every transaction
+to `IncrementalFeatureState`, and writes a pickle snapshot for S3 upload. Options: `--history`, `--artifacts-dir`,
+`--output`.
+
 ### `check_leakage.py`
 See [section 8](#8-leakage-check). Option: `--data-dir`.
 
@@ -550,6 +588,7 @@ See [section 8](#8-leakage-check). Option: `--data-dir`.
 | `config.py` | Default folders (relative to this project), file names, `VAL_FRAC = 0.15`, `SEED = 42` |
 | `data.py` | `read_transactions` (read + check columns), `prepare` (types, timestamp, sort by card and time; fails loudly on missing or unparseable values and negative amounts), `assign_partitions` (fit / val / test) |
 | `features.py` | Feature lists, `win_stats` and `_rolling` (past-only window statistics), `add_history_features` (one function per feature group, listed in `HISTORY_STEPS`), `JobBuyingPower` |
+| `streaming_features.py` | `IncrementalFeatureState`, which calculates each row's 102 history features from compact running state and updates the state after scoring |
 | `models.py` | `CatBoostModel`, `XGBoostModel`, `LightGBMModel` (common `fit` / `predict_proba` / `save`), `load_model`, `MatrixEncoder`, `best_f1_threshold`, `evaluate` |
 | `leaky_reference.py` | The leaky lookup-table versions of the merchant features ([section 5.4](#54-keeping-the-merchant-features-leak-free)), used only by `check_leakage.py` as a control |
 
@@ -599,8 +638,9 @@ Things to keep in mind when reading the scores:
 - **Metrics are per transaction.** A card is usually blocked at the first alert, which makes the burst-level view
   in [section 6.2](#62-why-v2-outperforms-v1) the more practical one. By that measure, v2 catches bursts no
   earlier than v1, but raises far fewer false alarms.
-- **Inference is batch.** It recomputes features over the full history each run. A live system would maintain
-  these running statistics incrementally.
+- **Stream state is single-writer.** The Lambda S3 snapshot supports a serialized demo stream; a production system
+  with multiple shards or concurrent consumers should store keyed state in a transactional state store or use a
+  stream-processing service.
 
 ---
 

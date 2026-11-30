@@ -11,7 +11,7 @@ import random
 import sys
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 MAX_BATCH = 500
@@ -33,6 +33,11 @@ FIELDS = {
     "category": ("category", str),
     "amount": ("amt", float),
     "state": ("state", str),
+    "gender": ("gender", str),
+    "job": ("job", str),
+    "city": ("city", str),
+    "zip": ("zip", int),
+    "unix_time": ("unix_time", int),
     "city_population": ("city_pop", int),
     "birth_date": ("dob", str),
     "home_lat": ("lat", float),
@@ -63,16 +68,15 @@ def miles(lat1, long1, lat2, long2):
 
 
 # ---- Attack ----
-def make_attack(txn, count, minutes):
+def make_attack(txn, count):
     far_lat, far_long = max(FAR_PLACES, key=lambda p: miles(txn["home_lat"], txn["home_long"], p[0], p[1]))
     start = datetime.strptime(txn["time"], TIME_FORMAT)
-    gap = minutes * 60 / max(count - 1, 1)
     burst = []
     for i in range(count):
         fake = dict(txn)
         fake.update({
             "transaction_id": "attack-" + uuid.uuid4().hex[:12],
-            "time": (start + timedelta(seconds=gap * i)).strftime(TIME_FORMAT),
+            "time": start.strftime(TIME_FORMAT),
             "merchant": f"Demo Online Shop {random.randint(1, 5)}",
             "category": random.choice(["shopping_net", "misc_net"]),
             "amount": round(random.uniform(300, 1200), 2),
@@ -109,8 +113,10 @@ def schedule(args):
             fire = True
         if fire:
             print(f"[attack] card {txn['card_id']}", file=sys.stderr)
-            for fake in make_attack(txn, args.attack_count, args.attack_minutes):
-                yield send_time, fake, True, "attack"
+            attacks = make_attack(txn, args.attack_count)
+            gap = args.attack_minutes * 60 / max(len(attacks) - 1, 1)
+            for i, fake in enumerate(attacks):
+                yield send_time + gap * i, fake, True, "attack"
 
         yield send_time, txn, is_fraud, "dataset"
 
@@ -144,14 +150,12 @@ class KinesisSink:
         self.stream = stream
 
     def send(self, batch):
-        records = [{"Data": json.dumps(t).encode(), "PartitionKey": t["card_id"]} for t in batch]
-        for attempt in range(3):
-            reply = self.client.put_records(StreamName=self.stream, Records=records)
-            if not reply["FailedRecordCount"]:
-                return
-            records = [r for r, result in zip(records, reply["Records"]) if "ErrorCode" in result]
-            time.sleep(0.2 * (attempt + 1))
-        print(f"[warning] {len(records)} records not sent", file=sys.stderr)
+        for transaction in batch:
+            self.client.put_record(
+                StreamName=self.stream,
+                Data=json.dumps(transaction).encode(),
+                PartitionKey=transaction["card_id"],
+            )
 
     def close(self):
         pass
@@ -182,7 +186,8 @@ def main():
     p.add_argument("--labels", default="labels.jsonl")
     p.add_argument("--attack-after", type=float, help="seconds until a demo attack")
     p.add_argument("--attack-count", type=int, default=6)
-    p.add_argument("--attack-minutes", type=float, default=4)
+    p.add_argument("--attack-minutes", type=float, default=4,
+                   help="wall-clock spacing of the demo attack (event timestamps stay ordered)")
     p.add_argument("--sample", type=int, help="write N sample transactions and exit")
     args = p.parse_args()
 
