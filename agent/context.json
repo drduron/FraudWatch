@@ -1,0 +1,90 @@
+{
+  "category_fraud_rate": {
+    "entertainment": 0.002478,
+    "food_dining": 0.001651,
+    "gas_transport": 0.004694,
+    "grocery_net": 0.002948,
+    "grocery_pos": 0.014098,
+    "health_fitness": 0.001549,
+    "home": 0.001608,
+    "kids_pets": 0.002114,
+    "misc_net": 0.014458,
+    "misc_pos": 0.003139,
+    "personal_care": 0.002424,
+    "shopping_net": 0.017561,
+    "shopping_pos": 0.007225,
+    "travel": 0.002864
+  },
+  "overall_fraud_rate": 0.005789,
+  "calibration_table": [
+    {
+      "score_band": "0.18-0.50",
+      "other_flags_on_card_72h": false,
+      "cases": 17,
+      "fraud_rate": 0.529,
+      "card_compromised_rate": 0.529
+    },
+    {
+      "score_band": "0.18-0.50",
+      "other_flags_on_card_72h": true,
+      "cases": 7,
+      "fraud_rate": 0.714,
+      "card_compromised_rate": 0.857
+    },
+    {
+      "score_band": "0.50-0.90",
+      "other_flags_on_card_72h": false,
+      "cases": 20,
+      "fraud_rate": 0.7,
+      "card_compromised_rate": 0.7
+    },
+    {
+      "score_band": "0.50-0.90",
+      "other_flags_on_card_72h": true,
+      "cases": 13,
+      "fraud_rate": 0.846,
+      "card_compromised_rate": 0.923
+    },
+    {
+      "score_band": "0.90-0.99",
+      "other_flags_on_card_72h": false,
+      "cases": 20,
+      "fraud_rate": 0.8,
+      "card_compromised_rate": 0.8
+    },
+    {
+      "score_band": "0.90-0.99",
+      "other_flags_on_card_72h": true,
+      "cases": 30,
+      "fraud_rate": 1.0,
+      "card_compromised_rate": 1.0
+    },
+    {
+      "score_band": "0.99-1.00",
+      "other_flags_on_card_72h": false,
+      "cases": 80,
+      "fraud_rate": 1.0,
+      "card_compromised_rate": 1.0
+    },
+    {
+      "score_band": "0.99-1.00",
+      "other_flags_on_card_72h": true,
+      "cases": 942,
+      "fraud_rate": 0.999,
+      "card_compromised_rate": 1.0
+    }
+  ],
+  "build": {
+    "model": "lightgbm",
+    "threshold": 0.18398824812676254,
+    "feature_version": "v2.1",
+    "input": "fraudTrain.csv validation period",
+    "input_rows": 194502,
+    "flagged": 1129,
+    "history": [
+      "fraudTrain.csv"
+    ],
+    "built": "2026-12-03T18:45:36",
+    "calibration_source": "agent/README.md validation table"
+  }
+}

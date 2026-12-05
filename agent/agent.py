@@ -114,12 +114,18 @@ def validate_report(report):
 
 def case_message(case, review_time):
     """The opening message: the model's output for the flagged transaction."""
+    calibration = case.get('calibration')
+    if calibration is None:
+        calibration = (
+            'unavailable because the stream has not accumulated a complete 72-hour flag history'
+            if case.get('other_flags_72h') is None else 'no similar validation cases'
+        )
     packet = {
         'transaction_id': case['trans_num'], 'card': case['card'], 'time': case['time'],
         'merchant': case['merchant'], 'category': case['category_label'], 'amount_usd': case['amount'],
         'fraud_score': case['fraud_probability'], 'alert_threshold': case['threshold'],
         'other_flagged_transactions_on_card_previous_72h': case.get('other_flags_72h'),
-        'similar_cases_on_validation': case.get('calibration') or 'no similar validation cases',
+        'similar_cases_on_validation': case.get('calibration') or calibration,
         'reasons_driving_the_score': [{'reason': r['title'], 'detail': r['text'], 'weight_log_odds': r['weight']}
                                       for r in case['reasons']],
         'top_model_features': case['top_features'],
@@ -238,9 +244,12 @@ def rules_report(case, tools):
     related = [t['id'] for t in recent['transactions'] if t['flagged'] and not t['is_case_transaction']]
 
     cell = case.get('calibration')
-    if cell is None:   # no similar validation cases: fall back to the score
+    if cell is None:   # no calibration cell: fall back to the score
         action, confidence = ('block_card', 'medium') if score >= 0.9 else ('contact_customer', 'low')
-        why = f'no similar validation cases; score {score:.2f}'
+        if case.get('other_flags_72h') is None:
+            why = f'72-hour flag history is incomplete; calibration unavailable; score {score:.2f}'
+        else:
+            why = f'no similar validation cases; score {score:.2f}'
     else:
         rate = cell['card_compromised_rate']
         similar = (f"{cell['cases']} similar validation case(s) (score {cell['score_band']}, "

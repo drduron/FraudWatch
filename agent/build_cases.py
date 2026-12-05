@@ -41,19 +41,14 @@ from models import load_model
 from predict import load_rows
 
 import calibration
+from cases import clean_merchant, make_cases
 import explain
 import reasons
 
 log = logging.getLogger('fraudwatch.agent')
-TOP_FEATURES = 8
 TXN_COLUMNS = ['trans_num', 'cc_num', 'ts', 'trans_date_trans_time', 'merchant', 'category', 'amt', 'dist_um_km',
                'source']
 CARD_COLUMNS = ['cc_num', 'gender', 'age', 'job', 'city', 'state', 'city_pop']
-
-
-def clean_merchant(name):
-    """Every merchant in the Sparkov data is named 'fraud_<name>' (fraud or not); drop the misleading prefix."""
-    return name[6:] if isinstance(name, str) and name.startswith('fraud_') else name
 
 
 def category_context(feats):
@@ -74,41 +69,6 @@ def validation_calibration(feats, is_val, others, threshold):
     flagged['other_flags'] = others.reindex(flagged.trans_num).fillna(0).to_numpy()
     flagged['compromised'] = calibration.card_compromised(flagged, val).reindex(flagged.trans_num).to_numpy()
     return calibration.build_table(flagged.rename(columns={LABEL: 'is_fraud'}), threshold)
-
-
-def make_cases(flagged, contrib, model, ctx, others):
-    """One case record per flagged row (flagged: feature table rows; contrib: per-source-feature contributions;
-    others: earlier flagged transactions on the card in the last 72 h, by trans_num)."""
-    cases = []
-    for idx, row in flagged.iterrows():
-        c = contrib.loc[idx]
-        found, other = reasons.explain_row(row, c, ctx)
-        top = c.drop('bias').sort_values(ascending=False).head(TOP_FEATURES)
-        n_others = int(others.get(row.trans_num, 0))
-        cases.append({
-            'trans_num': row.trans_num,
-            'cc_num': int(row.cc_num),
-            'card': f'...{str(int(row.cc_num))[-4:]}',
-            'time': row.trans_date_trans_time,
-            'ts': int(row.ts),
-            'merchant': clean_merchant(row.merchant),
-            'category': row.category,
-            'category_label': reasons.category_label(row.category),
-            'amount': round(float(row.amt), 2),
-            'fraud_probability': round(float(row.fraud_probability), 4),
-            'threshold': round(float(model.threshold), 4),
-            'model': model.name,
-            'feature_version': model.feature_version,
-            'other_flags_72h': n_others,
-            'calibration': calibration.lookup(ctx['calibration_table'], float(row.fraud_probability), n_others,
-                                              model.threshold),
-            'reasons': found,
-            'other_weight': other,
-            'top_features': [{'feature': f, 'value': (row[f] if f in CATEGORICAL_FEATURES else round(float(row[f]), 4)),
-                              'contribution': round(float(v), 3), 'reason': reasons.FEATURE_TO_REASON.get(f, 'OTHER')}
-                             for f, v in top.items()],
-        })
-    return cases
 
 
 def main():

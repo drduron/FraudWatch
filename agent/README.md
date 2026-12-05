@@ -207,13 +207,45 @@ agent/
 ---
 
 ## 7. Moving it into the AWS pipeline (Team A)
-- **One call per flagged transaction.** `Investigator(store).investigate(case)` takes a case record (the
-  format in `data/queue.jsonl`) and returns the report. A Lambda triggered by a flagged transaction would build
-  the case record (score, reasons and top features, which `build_cases.make_cases` computes from the feature
-  row), call `investigate`, and write the report where the dashboard reads it.
-- **One class to replace.** Only `store.py` reads or writes data. A DynamoDB/S3 version needs the same methods:
-  `card_transactions`, `card_profile`, `merchant_activity`, `case`, `queue`, `save_report`, `latest_report`,
-  `record_decision`, `card_decisions`, `confirmed_labels`.
+- **Scoring Lambda output.** The scoring Lambda publishes one event per transaction to `OUTPUT_STREAM_NAME`.
+  Each event is `{"event_type":"prediction","prediction":{...}}`; flagged events also include
+  `"case":{...}` using the same schema as one line in `data/queue.jsonl`. The case builder is shared with
+  `build_cases.py`. Run that script with the deployed model, then upload only its generated `data/context.json`
+  to `s3://<STATE_BUCKET>/agent/context.json` (override the key with `AGENT_CONTEXT_KEY`). The Lambda checks
+  that the model, feature version and threshold match the context.
+- **72-hour warm-up.** The scoring Lambda tracks flagged stream events in its saved feature state. For its first
+  72 hours, `other_flags_72h` and `calibration` are `null`; it does not guess whether prior flags existed before
+  stream tracking began. After warm-up, it fills both from observed stream flags and the validation calibration
+  table.
+- **Agent Lambda.** `lambda_function_model.py` consumes the scoring stream. It writes every prediction to
+  DynamoDB history, investigates only events containing a `case`, stores the report for retries, and publishes
+  `{"event_type":"agent_report","transaction_id":"...","agent_output":{...}}` to `REPORT_STREAM_NAME`.
+  Build its image with `docker build -f Dockerfile.agent -t fraudwatch-agent-lambda .`.
+- **Agent history table.** Create an on-demand DynamoDB table with string partition/sort keys `pk` and `sk`, plus
+  a GSI named `merchant-index` with string partition/sort keys `gsi1pk` and `gsi1sk` and `ALL` projection.
+  The agent Lambda stores predictions by a one-way card key and stores only the card's last four digits, not the
+  full card number. The merchant GSI supports cross-card merchant activity. Set `AGENT_HISTORY_TABLE` to the
+  table name. History begins when the agent Lambda starts consuming predictions; it does not include the scoring
+  Lambda's pre-stream `fraudTrain.csv` feature-state history.
+- **Agent Lambda configuration.** Set `REPORT_STREAM_NAME`, `AGENT_HISTORY_TABLE`, and `AGENT_MODE=claude`.
+  Claude mode also requires `ANTHROPIC_API_KEY`; `AGENT_MODE=rules` runs the no-network baseline. The execution
+  role needs query/write access to the history table and its index, plus write access to the report stream. The
+  event-source mapping needs read access to the scoring stream. For an initial ordered test, use one shard and
+  batch size 1. Kinesis delivery and report publication are at-least-once; downstream consumers should
+  deduplicate reports by `transaction_id`.
+- **Dashboard consolidator.** `lambda_function_consolidator.py` accepts raw input transactions,
+  `event_type=prediction` records, and `event_type=agent_report` records. Create a separate `final-data` DynamoDB
+  table with a string partition key named `transaction_id` and no sort key. The consolidator uses partial
+  `UpdateItem` writes so events from all three streams merge into one item; a prediction's `case` is stored only
+  when present. Set `FINAL_DATA_TABLE` to override the table name. Add three Kinesis event-source mappings to the
+  consolidator, one per stream, and grant its execution role read access to all three stream ARNs plus
+  `dynamodb:UpdateItem` on the table. Each invocation receives records from one mapping, not a joined batch; use
+  batch size 1 for the initial test. Repeated Kinesis deliveries update the same transaction item.
+  Build its image with `docker build -f Dockerfile.consolidator -t fraudwatch-consolidator .`. For the class
+  dashboard's small dataset, the API can scan and paginate the table; add a time-based index if the feed grows.
+- **Local vs Lambda store.** `LocalStore` remains the batch CLI's file/SQLite implementation.
+  `DynamoHistoryStore` is the Lambda history/report implementation; analyst decision writes and confirmed-label
+  export are still handled by the local workflow, not by this Lambda.
 - **Stream format.** The stream (`stream_generator.py`) renames fields and leaves out `gender`, `job`, `city`,
   `zip` and `unix_time`, which the model needs (`modelling/data.py`). Scoring stream records needs those fields
   added back, or an adapter that maps the stream schema to the model's.

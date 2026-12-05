@@ -123,6 +123,16 @@ def test_case_message_carries_calibration(store):
     assert '"card_compromised_rate": 0.53' in msg and '"other_flagged_transactions_on_card_previous_72h": 0' in msg
 
 
+def test_case_message_marks_stream_history_warmup(store):
+    from agent import case_message
+    case = dict(store.case('b_case'), calibration=None, other_flags_72h=None)
+
+    msg = case_message(case, '2020-09-13 13:26:40')
+
+    assert 'complete 72-hour flag history' in msg
+    assert '"other_flagged_transactions_on_card_previous_72h": null' in msg
+
+
 def test_validate_report_rejects_extra_and_missing_fields():
     validate_report(dict(GOOD_REPORT))
     with pytest.raises(AgentError):

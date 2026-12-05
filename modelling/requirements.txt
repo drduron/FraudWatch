@@ -1,5 +1,6 @@
 # Tested with Python 3.11. macOS also needs the OpenMP runtime for xgboost/lightgbm: brew install libomp
 catboost==1.2.10
+boto3
 lightgbm==4.7.0
 numpy==2.4.6
 pandas==3.1.1

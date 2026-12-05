@@ -1,0 +1,11 @@
+FROM public.ecr.aws/lambda/python:3.12
+
+RUN python -m pip install --no-cache-dir \
+    numpy==2.4.6 \
+    pandas==3.1.1 \
+    anthropic==2.12.0
+
+COPY lambda_function_model.py ${LAMBDA_TASK_ROOT}/
+COPY agent/agent.py agent/dynamodb_store.py agent/reasons.py agent/settings.py agent/tools.py ${LAMBDA_TASK_ROOT}/agent/
+
+CMD ["lambda_function_model.lambda_handler"]

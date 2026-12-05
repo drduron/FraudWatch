@@ -33,9 +33,9 @@ TOOL_DEFINITIONS = [
     {
         'name': 'get_card_profile',
         'description': (
-            "The card's long-term profile up to the review time: cardholder (home city, age, job), how long the "
-            "card has been seen, typical and maximum amounts, share of night purchases, usual categories, "
-            "transactions per day, and any earlier analyst decisions on this card."),
+            "The card's long-term transaction profile up to the review time: how long the card has been seen, "
+            "typical and maximum amounts, share of night purchases, usual categories, transactions per day, and "
+            "any earlier analyst decisions. Cardholder details are included only when available in the store."),
         'strict': True,
         'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
     },
@@ -113,7 +113,9 @@ class CaseTools:
             'merchant': self.case['merchant'], 'window_hours': hours,
             'transactions': int(len(rows)), 'cards': int(rows.cc_num.nunique()),
             'flagged': int(len(flagged)), 'flagged_cards': int(flagged.cc_num.nunique()),
-            'flagged_transactions': [dict(self._txn(r), card=f'...{str(int(r.cc_num))[-4:]}')
+            'flagged_transactions': [dict(self._txn(r), card=getattr(
+                r, 'card', f'...{str(int(r.cc_num))[-4:]}'
+            ))
                                      for r in flagged.head(15).itertuples()],
         }
 
