@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FraudWatch · Live transactions</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4;
+  --surface-1: #ffffff;
+  --surface-2: #f1f1ef;
+  --border: #e2e2de;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --text-muted: #8a8a8a;
+  --grid: #ececea;
+  --series-1: #257de0;
+  --critical: #dc3c3d;
+  --critical-bg: #fdecec;
+  --critical-text: #b02a2b;
+  --warning: #fbb315;
+  --warning-bg: #fff5dc;
+  --warning-text: #8a5a00;
+  --good: #0aac23;
+  --good-bg: #e7f7ea;
+  --good-text: #006c10;
+  --neutral-bar: #c9c9c5;
+  --focus: #257de0;
+  --row-new: #eaf3fe;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2f2f2f;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #7a7a7a; --grid: #2a2a2a;
+    --series-1: #338ced; --critical: #dc3c3d; --critical-bg: #3a1d1d; --critical-text: #ff8a8a;
+    --warning: #fbb315; --warning-bg: #3a3017; --warning-text: #ffcf66; --good: #0aac23; --good-bg: #16301a;
+    --good-text: #5fd772; --neutral-bar: #4a4a4a; --row-new: #1d2a3a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2f2f2f;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #7a7a7a; --grid: #2a2a2a;
+  --series-1: #338ced; --critical: #dc3c3d; --critical-bg: #3a1d1d; --critical-text: #ff8a8a;
+  --warning: #fbb315; --warning-bg: #3a3017; --warning-text: #ffcf66; --good: #0aac23; --good-bg: #16301a;
+  --good-text: #5fd772; --neutral-bar: #4a4a4a; --row-new: #1d2a3a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+button, input, select { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, tr:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--surface-1);
+  border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+header h1 span { color: var(--text-secondary); font-weight: 400; }
+.badge-demo { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+  background: var(--warning-bg); color: var(--warning-text); }
+.streams { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.stream { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface-1); font-size: 12px; }
+.stream .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--neutral-bar); flex: none; }
+.stream.live .dot { background: var(--good); }
+.stream.idle .dot { background: var(--warning); }
+.stream.error .dot { background: var(--critical); }
+.stream b { font-weight: 600; }
+.stream small { color: var(--text-secondary); }
+.icon-btn { border: 1px solid var(--border); background: var(--surface-1); border-radius: 8px; padding: 5px 10px;
+  cursor: pointer; font-size: 12px; }
+.icon-btn[aria-pressed="true"] { background: var(--surface-2); }
+
+main { padding: 20px 24px 40px; max-width: 1600px; margin: 0 auto; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.kpi .label { font-size: 12px; color: var(--text-secondary); }
+.kpi .value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin-top: 2px; }
+.kpi .sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+.charts { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 12px; }
+@media (max-width: 900px) { .charts { grid-template-columns: 1fr; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.card h2 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+.card .hint { font-size: 12px; color: var(--text-secondary); margin: 0 0 8px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px;
+  vertical-align: -1px; }
+.chart-wrap { position: relative; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  white-space: nowrap; display: none; z-index: 3; }
+.tooltip .t { color: var(--text-secondary); margin-bottom: 3px; }
+
+.recs { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.rec-row { display: grid; grid-template-columns: 150px 1fr 44px; align-items: center; gap: 10px; font-size: 13px; }
+.rec-row .bar-bg { height: 12px; }
+.rec-row .bar { height: 12px; border-radius: 0 4px 4px 0; min-width: 2px; transition: width .3s; }
+.rec-row .n { text-align: right; }
+
+.feed { margin-top: 12px; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--border); background: var(--surface-1); padding: 4px 11px; border-radius: 99px;
+  cursor: pointer; font-size: 12px; }
+.chip[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+.chip .c { opacity: .7; margin-left: 4px; }
+.search { margin-left: auto; border: 1px solid var(--border); background: var(--surface-1); border-radius: 8px;
+  padding: 5px 10px; width: 260px; }
+.table-wrap { overflow: auto; max-height: 640px; border: 1px solid var(--border); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; background: var(--surface-1); }
+th { position: sticky; top: 0; background: var(--surface-2); text-align: left; font-size: 12px; font-weight: 600;
+  color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; z-index: 1; }
+td { padding: 7px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; font-size: 13px; }
+td.right, th.right { text-align: right; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--surface-2); }
+tbody tr.selected { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--series-1); }
+tbody tr.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: var(--row-new); } to { background: transparent; } }
+tbody tr.is-fraud td:first-child { box-shadow: inset 3px 0 0 var(--critical); }
+.muted { color: var(--text-muted); }
+.merchant { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
+.score { display: flex; align-items: center; gap: 8px; }
+.score .track { position: relative; width: 70px; height: 6px; background: var(--grid); border-radius: 3px; }
+.score .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--text-muted); }
+.score .fill.over { background: var(--critical); }
+.score .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-primary); opacity: .55; }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 99px; font-size: 12px;
+  font-weight: 600; }
+.pill svg { width: 12px; height: 12px; flex: none; }
+.pill.fraud, .pill.block_card { background: var(--critical-bg); color: var(--critical-text); }
+.pill.contact_customer { background: var(--warning-bg); color: var(--warning-text); }
+.pill.legit, .pill.dismiss { background: var(--good-bg); color: var(--good-text); }
+.pill.pending { background: var(--surface-2); color: var(--text-secondary); font-weight: 500; }
+.pill.none { color: var(--text-muted); font-weight: 400; padding-left: 0; }
+.spinner { width: 10px; height: 10px; border: 2px solid var(--text-muted); border-right-color: transparent;
+  border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.empty { padding: 40px; text-align: center; color: var(--text-secondary); }
+.foot { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+
+aside { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); background: var(--surface-1);
+  border-left: 1px solid var(--border); box-shadow: -8px 0 30px rgba(0,0,0,.12); overflow-y: auto;
+  transform: translateX(100%); transition: transform .2s; z-index: 10; }
+aside.open { transform: none; }
+aside .head { position: sticky; top: 0; background: var(--surface-1); padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: flex-start; }
+aside .head h3 { margin: 0; font-size: 16px; }
+aside .head .close { margin-left: auto; }
+aside section { padding: 14px 20px; border-bottom: 1px solid var(--grid); }
+aside h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
+dl.kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--text-secondary); }
+dl.kv dd { margin: 0; word-break: break-word; }
+.big-score { font-size: 30px; font-weight: 650; letter-spacing: -0.02em; }
+.reason { padding: 6px 0; border-bottom: 1px dashed var(--grid); font-size: 13px; }
+.reason:last-child { border-bottom: 0; }
+.reason .w { float: right; color: var(--text-secondary); }
+table.mini { font-size: 12px; }
+table.mini th { position: static; }
+table.mini td { font-size: 12px; padding: 5px 8px; }
+.agent-summary { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.agent-block { margin-top: 10px; }
+.agent-block b { display: block; font-size: 12px; color: var(--text-secondary); font-weight: 600; margin-bottom: 2px; }
+ul.findings { margin: 0; padding-left: 18px; }
+.waiting { color: var(--text-secondary); display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FraudWatch <span>· live transactions</span></h1>
+  <span class="badge-demo" id="demoBadge" hidden>Demo data</span>
+  <div class="streams" id="streams" aria-label="Kinesis stream status"></div>
+  <button class="icon-btn" id="pauseBtn" aria-pressed="false" title="Freeze the table while you read">Pause feed</button>
+  <button class="icon-btn" id="themeBtn" title="Switch light / dark">Theme</button>
+</header>
+
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="charts">
+    <div class="card">
+      <h2>Transactions arriving</h2>
+      <p class="hint">Per 10 seconds, last 5 minutes, split by the model's verdict</p>
+      <div class="legend">
+        <span><i style="background:var(--series-1)"></i>Not flagged</span>
+        <span><i style="background:var(--critical)"></i>Flagged as fraud</span>
+        <span><i style="background:var(--neutral-bar)"></i>Awaiting score</span>
+      </div>
+      <div class="chart-wrap" id="volumeWrap">
+        <svg id="volume" width="100%" height="170" role="img" aria-label="Transactions per 10 seconds"></svg>
+        <div class="tooltip" id="volumeTip"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Agent recommendations</h2>
+      <p class="hint">For transactions the model flagged</p>
+      <div class="recs" id="recs"></div>
+    </div>
+  </div>
+
+  <div class="card feed">
+    <div class="toolbar">
+      <div class="chips" id="chips" role="group" aria-label="Filter transactions"></div>
+      <input class="search" id="search" type="search" placeholder="Search ID, card, merchant, category…" aria-label="Search">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Event time</th><th>Transaction</th><th>Card</th><th>Merchant</th><th>Category</th>
+          <th class="right">Amount</th><th>Fraud score</th><th>Model verdict</th><th>Agent recommendation</th><th>Confidence</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty">Waiting for transactions from the streams…</div>
+    </div>
+    <div class="foot" id="foot"></div>
+  </div>
+</main>
+
+<aside id="detail" aria-label="Transaction details" aria-hidden="true"></aside>
+
+<script>
+"use strict";
+const MAX_RENDER = 400;
+const ACTIONS = {
+  block_card: "Block card",
+  contact_customer: "Contact customer",
+  dismiss: "Dismiss",
+};
+const ICONS = {
+  alert: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 15 14H1L8 1.5Zm-.8 4.5v4h1.6V6H7.2Zm0 5v1.6h1.6V11H7.2Z"/></svg>',
+  check: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.3 11.6 2.7 8l1.1-1.1 2.5 2.5 5.9-5.9 1.1 1.1-7 7Z"/></svg>',
+  phone: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.6 1.5 6.8 4 5.6 5.6c.8 1.7 2.1 3 3.8 3.8l1.6-1.2 2.5 2.2-1.3 2.4C7 12.4 3.6 9 1.9 3.8l2.7-2.3Z"/></svg>',
+  block: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 1.6c1 0 2 .3 2.8.9L4 10.8A4.9 4.9 0 0 1 8 3.1Zm0 9.8c-1 0-2-.3-2.8-.9L12 5.2a4.9 4.9 0 0 1-4 7.7Z"/></svg>',
+};
+const ACTION_ICON = { block_card: ICONS.block, contact_customer: ICONS.phone, dismiss: ICONS.check };
+
+const state = {
+  rows: new Map(),           // transaction_id -> merged row
+  order: [],                 // newest first
+  filter: "all",
+  query: "",
+  selected: null,
+  paused: false,
+  threshold: null,
+  status: {},
+  fresh: new Set(),
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (n) => n == null ? "—" : "$" + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtInt = (n) => Number(n || 0).toLocaleString();
+const pct = (n) => (n * 100).toFixed(n < 0.01 && n > 0 ? 2 : 1) + "%";
+
+// ---- row accessors ---------------------------------------------------------------------------------------------
+const pred = (r) => r.prediction || null;
+const agent = (r) => r.agent_output || null;
+const field = (r, k) => (r.transaction && r.transaction[k] != null ? r.transaction[k]
+  : r.prediction && r.prediction[k] != null ? r.prediction[k]
+  : r.case && r.case[k] != null ? r.case[k] : agent(r) ? agent(r)[k] : null);
+const cardOf = (r) => (r.transaction && r.transaction.card) || (r.prediction && r.prediction.card) || (r.case && r.case.card) || (agent(r) && agent(r).card) || "—";
+const thresholdOf = (r) => (r.case && r.case.threshold) || (agent(r) && agent(r).threshold) || state.threshold;
+const isFlagged = (r) => pred(r) ? Number(pred(r).fraud_flag) === 1 : false;
+function stage(r) {
+  if (!pred(r)) return "scoring";
+  if (!isFlagged(r)) return "legit";
+  return agent(r) ? "reviewed" : "investigating";
+}
+
+// ---- incoming data ---------------------------------------------------------------------------------------------
+function upsert(row, isNew) {
+  const existed = state.rows.has(row.transaction_id);
+  state.rows.set(row.transaction_id, row);
+  if (!existed) state.order.unshift(row.transaction_id);
+  if (isNew) state.fresh.add(row.transaction_id);
+}
+
+function connect() {
+  const es = new EventSource("events");
+  es.addEventListener("snapshot", (e) => {
+    const rows = JSON.parse(e.data);
+    rows.sort((a, b) => a.first_seen - b.first_seen);
+    for (const r of rows) upsert(r, false);
+    scheduleRender();
+  });
+  es.addEventListener("row", (e) => { upsert(JSON.parse(e.data), true); scheduleRender(); });
+  es.addEventListener("status", (e) => { state.status = JSON.parse(e.data); renderStreams(); });
+  es.onerror = () => { renderStreams(true); };
+}
+
+let renderPending = false;
+function scheduleRender() {
+  if (renderPending) return;
+  renderPending = true;
+  setTimeout(() => { renderPending = false; render(); }, 250);
+}
+
+// ---- rendering -------------------------------------------------------------------------------------------------
+const STREAM_LABELS = { transactions: "Transactions", predictions: "Model predictions", reports: "Agent reports" };
+function renderStreams(disconnected) {
+  const now = Date.now() / 1000;
+  $("streams").innerHTML = Object.keys(STREAM_LABELS).map((role) => {
+    const s = state.status[role] || {};
+    let cls = s.state === "error" || disconnected ? "error" : s.state === "live" ? "live" : "";
+    let sub = disconnected ? "dashboard server unreachable" : s.message || "";
+    if (cls === "live") {
+      const age = s.last_record_at ? now - s.last_record_at : null;
+      if (age == null || age > 60) cls = "idle";
+      sub = age == null ? "no records yet" : age < 2 ? "receiving" : `last ${age < 90 ? Math.round(age) + " s" : Math.round(age / 60) + " min"} ago`;
+      if (s.behind_ms > 5000) sub += ` · ${Math.round(s.behind_ms / 1000)} s behind`;
+    }
+    const stateLabel = cls === "error" ? "error" : cls === "live" ? "live" : cls === "idle" ? "idle" : "starting";
+    return `<div class="stream ${cls}" title="${esc(s.stream || "")}${s.message ? " — " + esc(s.message) : ""}">
+      <span class="dot" aria-label="${stateLabel}"></span>
+      <span><b>${STREAM_LABELS[role]}</b> <span class="num">${fmtInt(s.records)}</span><br><small>${esc(sub)}</small></span></div>`;
+  }).join("");
+}
+
+function median(xs) {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+const secs = (x) => x == null ? "—" : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(1)} s`;
+
+function computeStats() {
+  let scored = 0, flagged = 0, reports = 0, investigating = 0;
+  const actions = { block_card: 0, contact_customer: 0, dismiss: 0 };
+  const modelLat = [], agentLat = [];
+  for (const r of state.rows.values()) {
+    if (pred(r)) {
+      scored++;
+      if (r.transaction_at && r.prediction_at) modelLat.push(r.prediction_at - r.transaction_at);
+      if (isFlagged(r)) {
+        flagged++;
+        if (agent(r)) {
+          reports++;
+          const a = agent(r).recommended_action;
+          if (a in actions) actions[a]++;
+          if (r.prediction_at && r.agent_report_at) agentLat.push(r.agent_report_at - r.prediction_at);
+        } else investigating++;
+      }
+    }
+  }
+  return { total: state.rows.size, scored, flagged, reports, investigating, actions,
+    modelLat: median(modelLat.slice(-500)), agentLat: median(agentLat.slice(-200)) };
+}
+
+function renderKpis(st) {
+  const tiles = [
+    ["Transactions received", fmtInt(st.total), `${fmtInt(st.total - st.scored)} awaiting score`],
+    ["Scored by model", fmtInt(st.scored), `median ${secs(st.modelLat)} after arrival`],
+    ["Flagged as fraud", fmtInt(st.flagged), st.scored ? `${pct(st.flagged / st.scored)} of scored` : "—"],
+    ["Agent reports", fmtInt(st.reports), `${fmtInt(st.investigating)} under investigation · median ${secs(st.agentLat)}`],
+    ["Block card", fmtInt(st.actions.block_card), "recommended by agent"],
+  ];
+  $("kpis").innerHTML = tiles.map(([l, v, s]) => `<div class="kpi"><div class="label">${l}</div>
+    <div class="value num">${v}</div><div class="sub">${esc(s)}</div></div>`).join("");
+}
+
+function renderRecs(st) {
+  const rows = [
+    ["block_card", "Block card", "var(--critical)"],
+    ["contact_customer", "Contact customer", "var(--warning)"],
+    ["dismiss", "Dismiss", "var(--good)"],
+    [null, "Under investigation", "var(--neutral-bar)"],
+  ];
+  const vals = rows.map(([k]) => k ? st.actions[k] : st.investigating);
+  const max = Math.max(1, ...vals);
+  $("recs").innerHTML = rows.map(([k, label, color], i) => `<div class="rec-row" title="${label}: ${vals[i]}">
+      <span>${k ? `<span class="pill ${k}">${ACTION_ICON[k]}${label}</span>` : `<span class="pill pending"><span class="spinner"></span>${label}</span>`}</span>
+      <div class="bar-bg"><div class="bar" style="width:${(vals[i] / max) * 100}%;background:${color}"></div></div>
+      <span class="n num">${fmtInt(vals[i])}</span></div>`).join("");
+}
+
+// Volume chart: stacked bars, 30 × 10 s buckets by arrival time.
+const BUCKET = 10, NBUCKETS = 30;
+let volumeData = [];
+function renderVolume() {
+  const svg = $("volume");
+  const W = svg.clientWidth || 600, H = 170, padL = 34, padB = 20, padT = 6;
+  const now = Date.now() / 1000;
+  const end = Math.ceil(now / BUCKET) * BUCKET;
+  const start = end - BUCKET * NBUCKETS;
+  volumeData = Array.from({ length: NBUCKETS }, (_, i) => ({ t: start + i * BUCKET, legit: 0, fraud: 0, pending: 0 }));
+  for (const r of state.rows.values()) {
+    const t = r.first_seen;
+    if (t < start || t >= end) continue;
+    const b = volumeData[Math.floor((t - start) / BUCKET)];
+    if (!pred(r)) b.pending++; else if (isFlagged(r)) b.fraud++; else b.legit++;
+  }
+  const maxV = Math.max(4, ...volumeData.map((b) => b.legit + b.fraud + b.pending));
+  const nice = niceMax(maxV);
+  const plotW = W - padL - 4, plotH = H - padB - padT;
+  const bw = plotW / NBUCKETS;
+  const y = (v) => padT + plotH - (v / nice) * plotH;
+  let out = "";
+  for (const g of [0, nice / 2, nice]) {
+    out += `<line x1="${padL}" x2="${W - 4}" y1="${y(g)}" y2="${y(g)}" stroke="var(--grid)" stroke-width="1"/>`;
+    out += `<text x="${padL - 6}" y="${y(g) + 4}" text-anchor="end">${g}</text>`;
+  }
+  volumeData.forEach((b, i) => {
+    const x = padL + i * bw + 1, w = Math.max(1, bw - 2);
+    let base = 0;
+    const segs = [["legit", "var(--series-1)"], ["fraud", "var(--critical)"], ["pending", "var(--neutral-bar)"]].filter(([k]) => b[k] > 0);
+    segs.forEach(([k, color], j) => {
+      const top = j === segs.length - 1;
+      const y0 = y(base), y1 = y(base + b[k]);
+      const h = Math.max(0, y0 - y1 - (top ? 0 : 2));
+      out += top ? `<path d="${roundTop(x, y1, w, y0 - y1, Math.min(4, w / 2))}" fill="${color}"/>`
+        : `<rect x="${x}" y="${y1 + 2}" width="${w}" height="${h}" fill="${color}"/>`;
+      base += b[k];
+    });
+    out += `<rect class="hit" data-i="${i}" x="${padL + i * bw}" y="${padT}" width="${bw}" height="${plotH}" fill="transparent"/>`;
+  });
+  for (const [i, label] of [[0, "−5 min"], [NBUCKETS / 2, "−2.5 min"], [NBUCKETS - 1, "now"]]) {
+    out += `<text x="${padL + i * bw + bw / 2}" y="${H - 4}" text-anchor="${i === 0 ? "start" : i === NBUCKETS - 1 ? "end" : "middle"}">${label}</text>`;
+  }
+  svg.innerHTML = out;
+}
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return v; }
+function roundTop(x, y, w, h, r) {
+  if (h <= 0) return "";
+  r = Math.min(r, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+$("volume").addEventListener("mousemove", (e) => {
+  const tip = $("volumeTip");
+  const i = e.target.dataset && e.target.dataset.i;
+  if (i == null) { tip.style.display = "none"; return; }
+  const b = volumeData[+i];
+  const t = new Date(b.t * 1000).toLocaleTimeString();
+  tip.innerHTML = `<div class="t">${t} – ${new Date((b.t + BUCKET) * 1000).toLocaleTimeString()}</div>
+    <div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--series-1);margin-right:6px"></i>Not flagged <b class="num">${b.legit}</b></div>
+    <div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--critical);margin-right:6px"></i>Flagged as fraud <b class="num">${b.fraud}</b></div>
+    <div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--neutral-bar);margin-right:6px"></i>Awaiting score <b class="num">${b.pending}</b></div>`;
+  const wrap = $("volumeWrap").getBoundingClientRect();
+  tip.style.display = "block";
+  const left = e.clientX - wrap.left + 12;
+  tip.style.left = Math.min(left, wrap.width - tip.offsetWidth - 4) + "px";
+  tip.style.top = "8px";
+});
+$("volume").addEventListener("mouseleave", () => { $("volumeTip").style.display = "none"; });
+
+// Filters
+const FILTERS = [
+  ["all", "All", () => true],
+  ["flagged", "Flagged as fraud", (r) => isFlagged(r)],
+  ["investigating", "Agent investigating", (r) => stage(r) === "investigating"],
+  ["block_card", "Block card", (r) => agent(r) && agent(r).recommended_action === "block_card"],
+  ["contact_customer", "Contact customer", (r) => agent(r) && agent(r).recommended_action === "contact_customer"],
+  ["dismiss", "Dismiss", (r) => agent(r) && agent(r).recommended_action === "dismiss"],
+  ["legit", "Not flagged", (r) => stage(r) === "legit"],
+];
+function renderChips() {
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, 0]));
+  for (const r of state.rows.values()) for (const [k, , f] of FILTERS) if (f(r)) counts[k]++;
+  $("chips").innerHTML = FILTERS.map(([k, label]) => `<button class="chip" data-f="${k}" aria-pressed="${state.filter === k}">${label}<span class="c num">${fmtInt(counts[k])}</span></button>`).join("");
+}
+$("chips").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-f]");
+  if (!b) return;
+  state.filter = b.dataset.f;
+  render(true);
+});
+$("search").addEventListener("input", (e) => { state.query = e.target.value.trim().toLowerCase(); render(true); });
+
+function matches(r) {
+  const f = FILTERS.find(([k]) => k === state.filter)[2];
+  if (!f(r)) return false;
+  if (!state.query) return true;
+  const hay = [r.transaction_id, cardOf(r), field(r, "merchant"), field(r, "category"), field(r, "state"), field(r, "city")].join(" ").toLowerCase();
+  return hay.includes(state.query);
+}
+
+function scoreCell(r) {
+  const p = pred(r);
+  if (!p) return `<span class="pill pending"><span class="spinner"></span>Scoring…</span>`;
+  const prob = Number(p.fraud_probability), th = thresholdOf(r);
+  return `<div class="score" title="Fraud probability ${prob.toFixed(4)}${th != null ? `, threshold ${th.toFixed(3)}` : ""}">
+    <div class="track"><div class="fill ${p.fraud_flag == 1 ? "over" : ""}" style="width:${Math.max(2, prob * 100)}%"></div>
+    ${th != null ? `<div class="tick" style="left:calc(${th * 100}% - 1px)"></div>` : ""}</div>
+    <span class="num">${prob.toFixed(3)}</span></div>`;
+}
+function verdictPill(r) {
+  if (!pred(r)) return `<span class="pill none">—</span>`;
+  return isFlagged(r) ? `<span class="pill fraud">${ICONS.alert}Fraud</span>` : `<span class="pill legit">${ICONS.check}Not fraud</span>`;
+}
+function actionPill(r) {
+  const a = agent(r);
+  if (a) return `<span class="pill ${esc(a.recommended_action)}">${ACTION_ICON[a.recommended_action] || ""}${esc(ACTIONS[a.recommended_action] || a.recommended_action)}</span>`;
+  if (stage(r) === "investigating") return `<span class="pill pending"><span class="spinner"></span>Investigating…</span>`;
+  return `<span class="pill none">${pred(r) ? "No review needed" : "—"}</span>`;
+}
+
+function renderTable() {
+  const out = [];
+  let shown = 0, total = 0;
+  for (const id of state.order) {
+    const r = state.rows.get(id);
+    if (!r || !matches(r)) continue;
+    total++;
+    if (shown >= MAX_RENDER) continue;
+    shown++;
+    const a = agent(r);
+    const cls = [isFlagged(r) ? "is-fraud" : "", state.fresh.has(id) ? "flash" : "", state.selected === id ? "selected" : ""].join(" ");
+    out.push(`<tr class="${cls}" data-id="${esc(id)}" tabindex="0">
+      <td class="num">${esc(field(r, "time") || "—")}</td>
+      <td class="mono" title="${esc(id)}">${esc(id.length > 14 ? id.slice(0, 14) + "…" : id)}</td>
+      <td class="mono">${esc(cardOf(r))}</td>
+      <td class="merchant" title="${esc(field(r, "merchant"))}">${esc(field(r, "merchant") || "—")}</td>
+      <td>${esc(field(r, "category") || "—")}</td>
+      <td class="right num">${money(field(r, "amount"))}</td>
+      <td>${scoreCell(r)}</td>
+      <td>${verdictPill(r)}</td>
+      <td>${actionPill(r)}</td>
+      <td>${a ? esc(a.confidence) : '<span class="muted">—</span>'}</td></tr>`);
+  }
+  state.fresh.clear();
+  $("rows").innerHTML = out.join("");
+  $("empty").hidden = total > 0;
+  $("empty").textContent = state.rows.size ? "No transactions match this filter." : "Waiting for transactions from the streams…";
+  $("foot").textContent = total > shown ? `Showing the newest ${shown} of ${fmtInt(total)} matching transactions.` : `${fmtInt(total)} matching transactions.`;
+}
+$("rows").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) openDetail(tr.dataset.id); });
+$("rows").addEventListener("keydown", (e) => { if (e.key === "Enter") { const tr = e.target.closest("tr[data-id]"); if (tr) openDetail(tr.dataset.id); } });
+
+function render(force) {
+  const st = computeStats();
+  renderKpis(st);
+  renderRecs(st);
+  renderVolume();
+  renderChips();
+  if (!state.paused || force) renderTable();
+  if (state.selected) renderDetail();
+}
+
+// ---- detail drawer ---------------------------------------------------------------------------------------------
+function openDetail(id) {
+  state.selected = id;
+  $("detail").classList.add("open");
+  $("detail").setAttribute("aria-hidden", "false");
+  renderDetail();
+  document.querySelectorAll("#rows tr.selected").forEach((tr) => tr.classList.remove("selected"));
+  const tr = document.querySelector(`#rows tr[data-id="${CSS.escape(id)}"]`);
+  if (tr) tr.classList.add("selected");
+}
+function closeDetail() {
+  state.selected = null;
+  $("detail").classList.remove("open");
+  $("detail").setAttribute("aria-hidden", "true");
+  document.querySelectorAll("#rows tr.selected").forEach((tr) => tr.classList.remove("selected"));
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
+
+function kv(pairs) {
+  return `<dl class="kv">${pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+}
+function renderDetail() {
+  const r = state.rows.get(state.selected);
+  if (!r) return;
+  const t = r.transaction || {}, p = pred(r), c = r.case, a = agent(r);
+  const th = thresholdOf(r);
+  let html = `<div class="head"><div><h3>${money(field(r, "amount"))} at ${esc(field(r, "merchant") || "—")}</h3>
+    <div class="mono muted">${esc(r.transaction_id)}</div></div>
+    <button class="icon-btn close" onclick="closeDetail()" aria-label="Close details">Close</button></div>`;
+
+  html += `<section><h4>Transaction</h4>${r.transaction ? kv([
+    ["Event time", esc(t.time)], ["Card", `<span class="mono">${esc(t.card)}</span>`], ["Merchant", esc(t.merchant)],
+    ["Category", esc(t.category)], ["Amount", money(t.amount)],
+    ["Location", esc([t.city, t.state, t.zip].filter(Boolean).join(", "))], ["City population", t.city_population != null ? fmtInt(t.city_population) : null],
+    ["Sent", t.sent_time_ms ? new Date(t.sent_time_ms).toLocaleString() : null],
+  ]) : `<p class="muted">The raw transaction record has not arrived on the transactions stream.</p>`}</section>`;
+
+  html += `<section><h4>Model output</h4>`;
+  if (!p) html += `<div class="waiting"><span class="spinner"></span>Waiting for the scoring Lambda…</div>`;
+  else {
+    html += `<div style="display:flex;align-items:center;gap:14px;margin-bottom:8px">
+      <span class="big-score num">${Number(p.fraud_probability).toFixed(3)}</span>${verdictPill(r)}</div>`;
+    html += kv([["Threshold", th != null ? Number(th).toFixed(4) : null], ["Model", c ? esc(`${c.model} (features ${c.feature_version})`) : null],
+      ["Other flags on card (72 h)", c ? (c.other_flags_72h == null ? "warming up (first 72 h of stream)" : c.other_flags_72h) : null],
+      ["Similar validation cases", c && c.calibration ? esc(`${c.calibration.cases} in band ${c.calibration.score_band}: card compromised in ${pct(c.calibration.card_compromised_rate)}`) : null],
+      ["Scored", r.prediction_at && r.transaction_at ? `${secs(r.prediction_at - r.transaction_at)} after arrival` : null]]);
+    if (c && c.reasons && c.reasons.length) {
+      html += `<div class="agent-block"><b>Why the model flagged it</b>${c.reasons.map((x) => `<div class="reason"><span class="w num" title="log-odds contribution">+${Number(x.weight).toFixed(2)}</span><b style="display:inline;color:var(--text-primary)">${esc(x.title)}</b><div class="muted">${esc(x.text)}</div></div>`).join("")}</div>`;
+    }
+    if (c && c.top_features && c.top_features.length) {
+      html += `<div class="agent-block"><b>Top feature contributions</b><table class="mini"><thead><tr><th>Feature</th><th class="right">Value</th><th class="right">Contribution</th><th>Reason</th></tr></thead><tbody>
+        ${c.top_features.map((f) => `<tr><td class="mono">${esc(f.feature)}</td><td class="right num">${esc(f.value)}</td><td class="right num">${Number(f.contribution) >= 0 ? "+" : ""}${Number(f.contribution).toFixed(3)}</td><td class="muted">${esc(f.reason)}</td></tr>`).join("")}
+      </tbody></table></div>`;
+    }
+  }
+  html += `</section>`;
+
+  html += `<section><h4>Agent investigation</h4>`;
+  if (a) {
+    html += `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">${actionPill(r)}<span class="pill pending">Confidence: ${esc(a.confidence)}</span>${a.burst_detected ? `<span class="pill fraud">${ICONS.alert}Burst detected</span>` : ""}</div>`;
+    html += `<p class="agent-summary">${esc(a.summary)}</p>`;
+    html += `<div class="agent-block"><b>Why flagged</b>${esc(a.why_flagged)}</div>`;
+    if (a.investigation_findings && a.investigation_findings.length) html += `<div class="agent-block"><b>Findings</b><ul class="findings">${a.investigation_findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`;
+    html += `<div class="agent-block"><b>Reasoning</b>${esc(a.reasoning)}</div>`;
+    html += `<div class="agent-block"><b>Counter-evidence</b>${esc(a.counter_evidence)}</div>`;
+    if (a.related_transaction_ids && a.related_transaction_ids.length) html += `<div class="agent-block"><b>Related transactions</b>${a.related_transaction_ids.map((id) => state.rows.has(String(id)) ? `<a href="#" class="mono" onclick="openDetail('${esc(id)}');return false">${esc(id)}</a>` : `<span class="mono">${esc(id)}</span>`).join("<br>")}</div>`;
+    html += `<div class="agent-block">${kv([["Mode", esc(a.mode)], ["Model", esc(a.model)], ["Tool calls", Array.isArray(a.tool_calls) ? a.tool_calls.length : null], ["Investigation time", a.elapsed_s != null ? `${a.elapsed_s} s` : null], ["Created", esc(a.created_at)]])}</div>`;
+  } else if (p && !isFlagged(r)) {
+    html += `<p class="muted">The model did not flag this transaction, so the agent does not review it.</p>`;
+  } else if (p) {
+    html += `<div class="waiting"><span class="spinner"></span>The agent is investigating this case…</div>`;
+  } else {
+    html += `<p class="muted">The agent only reviews transactions the model flags.</p>`;
+  }
+  html += `</section>`;
+  $("detail").innerHTML = html;
+}
+
+// ---- controls --------------------------------------------------------------------------------------------------
+$("pauseBtn").addEventListener("click", () => {
+  state.paused = !state.paused;
+  $("pauseBtn").setAttribute("aria-pressed", state.paused);
+  $("pauseBtn").textContent = state.paused ? "Resume feed" : "Pause feed";
+  if (!state.paused) render(true);
+});
+$("themeBtn").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+});
+window.addEventListener("resize", () => renderVolume());
+setInterval(() => { renderVolume(); renderStreams(); }, 2000);
+
+fetch("api/config").then((r) => r.json()).then((cfg) => {
+  state.threshold = cfg.threshold;
+  $("demoBadge").hidden = !cfg.demo;
+}).finally(() => { renderStreams(); render(true); connect(); });
+</script>
+</body>
+</html>
